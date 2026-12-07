@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..db import Library, MediaFileStatus
 from ..library import LibraryHit, LibraryScan, has_companion_subtitle
+from ..library.rules import media_file_size
 from ..parsing import FileMarkerRules
 from ..utils.oshash import compute_oshash
 from ..utils.threads import existing_disk_path, in_thread
@@ -58,13 +59,23 @@ async def register_media_file(
     path: Path,
     *,
     library: Library | None = None,
+    scan_hit: LibraryHit | None = None,
     marker_rules: FileMarkerRules | None = None,
 ) -> MediaFile:
-    """注册不读文件内容; oshash 留给刮削按需计算. 有库配置时立刻查一次同目录字幕."""
-    media = await repo.create_media_file(library_id=library_id, path=str(path), marker_rules=marker_rules)
-    if library is not None:
-        await refresh_external_subtitle(repo, media, library)
-    return media
+    """登记不读取视频内容, 指纹由刮削按需计算."""
+    if scan_hit is not None:
+        size = scan_hit.size
+        has_external_subtitle = scan_hit.has_companion_subtitle
+    else:
+        size = await media_file_size(path)
+        has_external_subtitle = await has_companion_subtitle(path, library.subtitle_extensions) if library else False
+    return await repo.create_media_file(
+        library_id=library_id,
+        path=str(path),
+        size=size,
+        marker_rules=marker_rules,
+        has_external_subtitle=has_external_subtitle,
+    )
 
 
 async def refresh_external_subtitle(repo: Repository, media: MediaFile, library: Library) -> None:

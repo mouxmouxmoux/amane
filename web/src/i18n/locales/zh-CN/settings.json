@@ -13,7 +13,11 @@
     "llm": "LLM 翻译",
     "watermark": "水印",
     "semantic": "语义检索",
-    "parsing": "文件名标记"
+    "parsing": "文件名标记",
+    "feature_tags": "功能标签"
+  },
+  "sections": {
+    "feature_tags": "某些功能 (如影片与演员收藏) 以用户标签实现, 可在此指定所用标签. 改名只影响后续标记, 既有标签与已标记的条目保持不变"
   },
   "config": {
     "loadError": "加载配置失败"
@@ -787,6 +791,14 @@
       "model": {
         "label": "模型"
       },
+      "retry_initial_s": {
+        "label": "重试退避起始 (秒)",
+        "description": "请求失败后首次等待时长; 此后每次翻倍, 直到上限"
+      },
+      "retry_max_s": {
+        "label": "重试退避上限 (秒)",
+        "description": "单次等待的上限; 重试本身不设次数上限, 由用户停止回合终止"
+      },
       "thinking": {
         "label": "默认思考强度",
         "description": "可在对话中修改",
@@ -979,6 +991,12 @@
       "subtitle_display_name": {
         "label": "中字显示名称",
         "description": "用于路径模板 {SUB?} 的输出; 留空时省略该标记. 模板中的显式映射优先."
+      }
+    },
+    "feature_tags": {
+      "favorite": {
+        "label": "收藏标签",
+        "description": "用于标记影片与演员收藏的用户标签"
       }
     }
   }

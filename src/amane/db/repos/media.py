@@ -20,7 +20,7 @@ from ...utils.collections import unique_ids
 from ...utils.path import nfc_path
 from ..models import MediaFile, MediaFileStatus, MediaSortField, Metadata, SortOrder
 from ..repo_types import _MEDIA_SORT_COLUMNS, MediaFileUpdates, _apply_media_phase_filters, _order_clause, _utcnow
-from .base import RepositoryMixinBase, chunks
+from .base import RepositoryMixinBase, acquire_write_lock, chunks
 
 
 def _apply_path_phase(media: MediaFile, marker_rules: FileMarkerRules) -> None:
@@ -49,6 +49,13 @@ class MetadataFilesSummary(NamedTuple):
     phase: FilePhaseSummary
 
 
+class MediaFilePathWrite(NamedTuple):
+    """改 path 的结果: 写入成功给出 updated, 目标被别的行占用则给出 occupant."""
+
+    updated: MediaFile | None
+    occupant: MediaFile | None
+
+
 class MediaRepoMixin(RepositoryMixinBase):
     async def create_media_file(
         self, library_id: int, *, marker_rules: FileMarkerRules | None = None, **updates: Unpack[MediaFileUpdates]
@@ -57,7 +64,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         path = updates.get("path")
         if path is not None:
             updates["path"] = nfc_path(path)
-        async with self._session() as session:
+        async with self._write_session() as session:
             media = MediaFile(library_id=library_id, **updates)
             _apply_path_phase(media, rules)
             session.add(media)
@@ -200,7 +207,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         self, media_id: int, *, marker_rules: FileMarkerRules | None = None, **updates: Unpack[MediaFileUpdates]
     ) -> MediaFile | None:
         rules = marker_rules if marker_rules is not None else self.marker_rules()
-        async with self._session() as session:
+        async with self._write_session() as session:
             media = await session.get(MediaFile, media_id)
             if media is None:
                 return None
@@ -222,6 +229,8 @@ class MediaRepoMixin(RepositoryMixinBase):
                 media.status = updates["status"]
             if "metadata_id" in updates:
                 media.metadata_id = updates["metadata_id"]
+            if "definition" in updates:
+                media.definition = updates["definition"]
             if "has_external_subtitle" in updates:
                 media.has_external_subtitle = updates["has_external_subtitle"]
             media.updated_at = _utcnow()
@@ -236,7 +245,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         """只更新扫描时路径仍有效的记录; 路径变更由其写入方自行投影."""
         expected = {media.id: media.path for media in media_files if media.id is not None}
         for ids in chunks(list(expected)):
-            async with self._session() as session:
+            async with self._write_session() as session:
                 rows = await session.exec(select(MediaFile).where(col(MediaFile.id).in_(ids)))
                 for media in rows.all():
                     assert media.id is not None
@@ -261,8 +270,35 @@ class MediaRepoMixin(RepositoryMixinBase):
                     )
                 await session.commit()
 
+    async def update_media_file_path(
+        self, media_id: int, path: str, *, marker_rules: FileMarkerRules | None = None
+    ) -> MediaFilePathWrite:
+        """占用判定与改 path 同处一个事务, 目标已被另一行占用时不写并交回那一行.
+
+        调用方先查后写会让两个会话都看到路径空闲, 后提交者撞上 media_files.path 的 UNIQUE,
+        整个整理因此失败. 见 docs/dev/database.md.
+        """
+        target = nfc_path(path)
+        rules = marker_rules if marker_rules is not None else self.marker_rules()
+        async with self._write_session() as session:
+            await acquire_write_lock(session)
+            result = await session.exec(select(MediaFile).where(col(MediaFile.path) == target))
+            existing = result.first()
+            if existing is not None and existing.id != media_id:
+                return MediaFilePathWrite(updated=None, occupant=existing)
+            media = await session.get(MediaFile, media_id)
+            if media is None:
+                return MediaFilePathWrite(updated=None, occupant=None)
+            media.path = target
+            _apply_path_phase(media, rules)
+            media.updated_at = _utcnow()
+            session.add(media)
+            await session.commit()
+            await session.refresh(media)
+            return MediaFilePathWrite(updated=media, occupant=None)
+
     async def delete_media_file(self, media_id: int) -> bool:
-        async with self._session() as session:
+        async with self._write_session() as session:
             media = await session.get(MediaFile, media_id)
             if media is None:
                 return False
@@ -276,7 +312,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         if not ids:
             return 0, 0
         deleted = 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             for chunk in chunks(ids):
                 result = await session.exec(sqla_delete(MediaFile).where(col(MediaFile.id).in_(chunk)))
                 deleted += result.rowcount or 0

@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from ...db.models import Library, MediaFile, MediaFileStatus, MediaSortField, Metadata, SortOrder
 from ...organize import resolve_paths
 from ...parsing import ContentType, Mosaic, parse_file_info
+from ...utils.path import nfc_path
 from ..deps import RepoDep
 from ..models import (
     MediaBatchDeleteRequest,
@@ -155,6 +156,12 @@ async def update_media(media_id: int, req: MediaFileUpdateRequest, repo: RepoDep
     updates = cast("MediaFileUpdates", req.model_dump(exclude_unset=True))
     if not updates:
         raise HTTPException(status_code=422, detail="没有需要修改的字段")
+    if "path" in updates:
+        original = await repo.get_media_file(media_id)
+        if original is None:
+            raise HTTPException(status_code=404, detail="媒体文件不存在")
+        if nfc_path(updates["path"]) != original.path:
+            updates["size"] = None
     media = await repo.update_media_file(media_id, **updates)
     if media is None:
         raise HTTPException(status_code=404, detail="媒体文件不存在")
