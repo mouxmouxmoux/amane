@@ -1,0 +1,33 @@
+name: Test upstream sync
+
+on:
+  push:
+    branches: [test/sync-upstream-action]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository == 'mouxmouxmoux/amane'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Merge upstream into the test branch
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const branch = 'test/sync-upstream-action';
+            const upstream = await github.rest.repos.getBranch({ owner: 'sqzw-x', repo, branch: 'main' });
+            const before = await github.rest.repos.getBranch({ owner, repo, branch });
+            const result = await github.rest.repos.mergeUpstream({ owner, repo, branch });
+            const after = await github.rest.repos.getBranch({ owner, repo, branch });
+            const comparison = await github.rest.repos.compareCommitsWithBasehead({
+              owner, repo, basehead: `${upstream.data.commit.sha}...${after.data.commit.sha}`,
+            });
+            core.info(`${before.data.commit.sha} -> ${after.data.commit.sha}`);
+            core.info(result.data.message);
+            if (before.data.commit.sha === after.data.commit.sha || comparison.data.behind_by !== 0) {
+              core.setFailed('Expected the test branch to advance and contain upstream main.');
+            }
