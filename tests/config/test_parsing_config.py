@@ -46,7 +46,7 @@ def test_marker_config_persistence(tmp_path: Path) -> None:
 
 def test_marker_defaults_include_legacy_and_chinese_suffixes() -> None:
     config = ParsingConfig()
-    assert config.cracked_suffixes == ["U", "UC", "LTX", "破解", "克破", "CRACKED"]
+    assert config.cracked_suffixes == ["U", "UC", "LTX", "RESTORED", "破解", "克破", "CRACKED"]
     assert config.leaked_suffixes == ["流出", "留出", "LEAKED"]
     assert config.uncensored_suffixes == ["無碼", "无码", "UNCENSORED"]
     assert config.subtitle_suffixes == ["C", "UC", "字幕", "中文", "中字"]
