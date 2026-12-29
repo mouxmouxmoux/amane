@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from ...parsing import FileMarkerRules
+
 if TYPE_CHECKING:
     import asyncio
     from collections.abc import AsyncGenerator, Iterator
@@ -43,6 +45,9 @@ class RepositoryMixinBase:
     # 向量 sidecar 与图片变化通知的钩子; 仅条目写路径与级联删除使用.
     _embeddings: EmbeddingStore | None
     _media_hook: MediaChangeHook | None
+
+    def marker_rules(self) -> FileMarkerRules:
+        raise NotImplementedError
 
     def _session(self) -> AsyncSession:
         raise NotImplementedError

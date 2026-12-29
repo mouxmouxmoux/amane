@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from ..db import Library, MediaFileStatus
 from ..library import LibraryHit, LibraryScan, has_companion_subtitle
 from ..library.rules import media_file_size
+from ..parsing import FileMarkerRules
 from ..utils.oshash import compute_oshash
 from ..utils.threads import existing_disk_path, in_thread
 
@@ -53,7 +54,13 @@ def scan_library(scan_dir: Path, *, recursive: bool, scan: LibraryScan) -> list[
 
 
 async def register_media_file(
-    repo: Repository, library_id: int, path: Path, *, library: Library | None = None, scan_hit: LibraryHit | None = None
+    repo: Repository,
+    library_id: int,
+    path: Path,
+    *,
+    library: Library | None = None,
+    scan_hit: LibraryHit | None = None,
+    marker_rules: FileMarkerRules | None = None,
 ) -> MediaFile:
     """登记不读取视频内容, 指纹由刮削按需计算."""
     if scan_hit is not None:
@@ -66,6 +73,7 @@ async def register_media_file(
         library_id=library_id,
         path=str(path),
         size=size,
+        marker_rules=marker_rules,
         has_external_subtitle=has_external_subtitle,
     )
 

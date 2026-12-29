@@ -39,6 +39,7 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
         self._inventory_store = inventory_store
 
     async def handle(self, payload: RefreshPayload) -> TaskResult[RefreshResult]:
+        marker_rules = self._repo.marker_rules()
         scan_dir = Path(payload.path)
         if not await path_is_dir(scan_dir):
             return TaskResult(success=False, error=f"不是目录: {payload.path}")
@@ -96,6 +97,7 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
                 if library is not None and self._inventory_store is not None and inventory.scope_path is None:
                     # 子目录范围的巡检不代表整库, 因此不覆盖面板用的清单.
                     self._inventory_store.put(inventory)
+                reproject: list[MediaFile] = []
                 for hit in inventory.media_hits:
                     file_path = hit.path
                     file_key = nfc_path(str(file_path))
@@ -105,11 +107,15 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
                     if walked % _WALK_LOG_EVERY == 0:
                         logger.info("scan walking", path=payload.path, seen=walked, added=added)
                     if file_key not in existing_by_path:
-                        media = await register_media_file(self._repo, payload.library_id, file_path, scan_hit=hit)
+                        media = await register_media_file(
+                            self._repo, payload.library_id, file_path, scan_hit=hit, marker_rules=marker_rules
+                        )
                         existing_by_path[file_key] = media
                         added += 1
                     else:
+                        reproject.append(existing_by_path[file_key])
                         subtitles += await self._sync_media_file(existing_by_path[file_key], hit)
+                await self._repo.reproject_media_file_phases(reproject, marker_rules=marker_rules)
                 if added:
                     logger.info("new files discovered", path=payload.path, count=added)
 
@@ -149,7 +155,7 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
         # 扇出 SCRAPE; 只描述后继, 由完成事务创建.
         followups = []
         for f in media_files:
-            parsed = parse_file_info(f.path)
+            parsed = parse_file_info(f.path, marker_rules=marker_rules)
             assert f.id is not None
             assert parsed.number is not None
             followups.append(
@@ -178,10 +184,6 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
             updates["has_external_subtitle"] = hit.has_companion_subtitle
         if media.size != hit.size and (hit.size is not None or hit.path.suffix.lower() in POINTER_EXTENSIONS):
             updates["size"] = hit.size
-        if media.definition is not None:
-            definition = parse_file_info(hit.path).definition
-            if definition != media.definition:
-                updates["definition"] = definition
         if not updates:
             return 0
         assert media.id is not None

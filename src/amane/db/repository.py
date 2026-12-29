@@ -1,9 +1,11 @@
 import asyncio
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Protocol
 
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from ..parsing import FileMarkerRules
 from . import repos
 
 if TYPE_CHECKING:
@@ -29,9 +31,15 @@ class Repository(
     repos.TasksRepoMixin,
 ):
     def __init__(
-        self, engine: AsyncEngine, *, embeddings: EmbeddingStore | None = None, write_lock: asyncio.Lock | None = None
-    ):
+        self,
+        engine: AsyncEngine,
+        *,
+        embeddings: EmbeddingStore | None = None,
+        get_marker_rules: Callable[[], FileMarkerRules] = FileMarkerRules,
+        write_lock: asyncio.Lock | None = None,
+    ) -> None:
         self._engine = engine
+        self._get_marker_rules = get_marker_rules
         self._write_lock = write_lock if write_lock is not None else asyncio.Lock()
         # 向量在 sidecar 库, 本库不持有其 schema; 级联删除经它清理.
         self._embeddings = embeddings
@@ -48,6 +56,9 @@ class Repository(
     async def notify_media_changed(self, metadata_id: int) -> None:
         if self._media_hook is not None:
             await self._media_hook.metadata_changed(metadata_id)
+
+    def marker_rules(self) -> FileMarkerRules:
+        return self._get_marker_rules()
 
     async def initialize(self) -> None:
         """``create_all`` 仅补缺表; schema 演进须经 Alembic."""

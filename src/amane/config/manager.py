@@ -36,7 +36,7 @@ from ..enums import (
     WatermarkKind,
 )
 from ..net.bsk import resolve_bsk_path
-from ..parsing import ContentType
+from ..parsing import ContentType, FileMarkerRules
 from ..plugins.models import PluginConfig
 from ..sr import SrPreset
 from ..utils.model import kv
@@ -842,6 +842,44 @@ class ActorScrapingConfig(BaseModel):
         return assert_sites_allowed(v, frozenset(ACTOR_IMAGE_SITES), field="image_sites")
 
 
+class ParsingConfig(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    cracked_suffixes: list[str] = Field(default_factory=lambda: list(FileMarkerRules().cracked_suffixes))
+    cracked_display_name: str = "cracked"
+    leaked_suffixes: list[str] = Field(default_factory=lambda: list(FileMarkerRules().leaked_suffixes))
+    leaked_display_name: str = "leaked"
+    uncensored_suffixes: list[str] = Field(default_factory=lambda: list(FileMarkerRules().uncensored_suffixes))
+    uncensored_display_name: str = "uncensored"
+    subtitle_suffixes: list[str] = Field(default_factory=lambda: list(FileMarkerRules().subtitle_suffixes))
+    subtitle_display_name: str = "C"
+
+    @field_validator("cracked_suffixes", "leaked_suffixes", "uncensored_suffixes", "subtitle_suffixes")
+    @classmethod
+    def _normalize_suffixes(cls, values: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for value in values:
+            suffix = value.strip().removeprefix("-")
+            if not suffix or not suffix[0].isalpha() or not all(char.isalnum() for char in suffix):
+                raise ValueError(f"文件名后缀标记必须以字母开头且只含字母或数字: {value!r}")
+            suffix = suffix.upper()
+            if suffix not in normalized:
+                normalized.append(suffix)
+        return normalized
+
+    def to_marker_rules(self) -> FileMarkerRules:
+        return FileMarkerRules(
+            cracked_suffixes=tuple(self.cracked_suffixes),
+            leaked_suffixes=tuple(self.leaked_suffixes),
+            uncensored_suffixes=tuple(self.uncensored_suffixes),
+            subtitle_suffixes=tuple(self.subtitle_suffixes),
+            cracked_display_name=self.cracked_display_name,
+            leaked_display_name=self.leaked_display_name,
+            uncensored_display_name=self.uncensored_display_name,
+            subtitle_display_name=self.subtitle_display_name,
+        )
+
+
 class SemanticConfig(BaseModel):
     """封面与剧照语义检索. 模型身份由 ``semantic/models.py`` 的清单决定, 不随配置变化."""
 
@@ -925,6 +963,7 @@ class HotSettings(BaseModel):
     llm: LLMConfig = LLMConfig()
     r18: R18Config = R18Config()
     watcher: WatcherConfig = WatcherConfig()
+    parsing: ParsingConfig = ParsingConfig()
     worker: WorkerConfig = WorkerConfig()
     logging: LoggingConfig = LoggingConfig()
     plugins: dict[str, PluginConfig] = Field(default_factory=dict, json_schema_extra={"x-hidden": True})
